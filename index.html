@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kano Wand Controller</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #12121a;
+      color: #f0f0f5;
+      text-align: center;
+      padding: 3rem 1.5rem;
+      margin: 0;
+    }
+    button {
+      background: #6b4ce6;
+      color: white;
+      border: none;
+      padding: 12px 24px;
+      font-size: 1.1rem;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    button:hover {
+      background: #5638cc;
+    }
+    #readout {
+      margin-top: 2rem;
+      font-family: monospace;
+      font-size: 1.1rem;
+      color: #7ce8ff;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    #log {
+      margin: 1.5rem auto 0;
+      max-width: 680px;
+      text-align: left;
+      background: #1b1b28;
+      border: 1px solid #2d2d42;
+      border-radius: 8px;
+      padding: 1rem;
+      font-family: monospace;
+      font-size: 0.9rem;
+      color: #c8c8dc;
+    }
+  </style>
+</head>
+<body>
+  <h1>Kano Coding Wand</h1>
+  <button id="connectBtn">Connect Wand</button>
+  <div id="readout">Status: Disconnected</div>
+  <div id="log">Discovered UUIDs will appear here after connecting.</div>
+
+  <script>
+    const SENSOR_SERVICE = '64a70010-f691-4b93-a6f4-0968f5b648f8';
+    const QUATERNION_CHAR = '64a70002-f691-4b93-a6f4-0968f5b648f8';
+    const BUTTON_CHAR = '64a7000d-f691-4b93-a6f4-0968f5b648f8';
+    const IO_SERVICE = '64a70012-f691-4b93-a6f4-0968f5b648f8';
+    const LED_CHAR = '64a70006-f691-4b93-a6f4-0968f5b648f8';
+
+    const readout = document.getElementById('readout');
+    const logBox = document.getElementById('log');
+
+    function logLine(message) {
+      console.log(message);
+      logBox.textContent += (logBox.textContent === 'Discovered UUIDs will appear here after connecting.' ? '' : '\n') + message;
+    }
+
+    document.getElementById('connectBtn').addEventListener('click', async () => {
+      logBox.textContent = '';
+
+      if (!navigator.bluetooth) {
+        readout.textContent = 'Error: Web Bluetooth is not supported in this browser. Use Chrome, Edge, or Opera over HTTPS.';
+        return;
+      }
+
+      try {
+        readout.textContent = 'Searching for Kano Wand...';
+        const device = await navigator.bluetooth.requestDevice({
+          filters: [{ namePrefix: 'Kano-Wand' }],
+          optionalServices: [SENSOR_SERVICE, IO_SERVICE]
+        });
+
+        logLine(`Selected device: ${device.name || 'Unknown'}`);
+        const server = await device.gatt.connect();
+        readout.textContent = 'Connected! Inspecting services...';
+
+        // 1. Inspect Sensor Service characteristics safely
+        const sensorService = await server.getPrimaryService(SENSOR_SERVICE);
+        const sensorChars = await sensorService.getCharacteristics();
+        const sensorUuids = sensorChars.map(c => c.uuid);
+        logLine(`Sensor (${SENSOR_SERVICE}) characteristics:\n  ${sensorUuids.join('\n  ') || '(none)'}`);
+
+        const quatChar = sensorChars.find(c => c.uuid === QUATERNION_CHAR);
+        if (quatChar) {
+          await quatChar.startNotifications();
+          quatChar.addEventListener('characteristicvaluechanged', (event) => {
+            const data = event.target.value;
+            const w = data.getInt16(0, true) / 16384;
+            const x = data.getInt16(2, true) / 16384;
+            const y = data.getInt16(4, true) / 16384;
+            const z = data.getInt16(6, true) / 16384;
+
+            readout.textContent = `Pitch (X): ${x.toFixed(2)} | Yaw (Y): ${y.toFixed(2)} | Roll (Z): ${z.toFixed(2)}`;
+          });
+          readout.textContent = 'Connected! Wave the wand...';
+        } else {
+          readout.textContent = 'Connected, but quaternion characteristic (64a70002...) was not found on this wand.';
+        }
+
+        // 2. Optional button listener if exposed
+        const buttonChar = sensorChars.find(c => c.uuid === BUTTON_CHAR);
+        if (buttonChar) {
+          await buttonChar.startNotifications();
+          buttonChar.addEventListener('characteristicvaluechanged', (event) => {
+            const pressed = event.target.value.getUint8(0) === 1;
+            logLine(`Button ${pressed ? 'PRESSED' : 'RELEASED'}`);
+          });
+        }
+
+        // 3. Optional IO Service & LED control if exposed
+        try {
+          const ioService = await server.getPrimaryService(IO_SERVICE);
+          const ioChars = await ioService.getCharacteristics();
+          const ioUuids = ioChars.map(c => c.uuid);
+          logLine(`IO (${IO_SERVICE}) characteristics:\n  ${ioUuids.join('\n  ') || '(none)'}`);
+
+          const ledChar = ioChars.find(c => c.uuid === LED_CHAR);
+          if (ledChar) {
+            await ledChar.writeValue(new Uint8Array([1, 0, 200, 255]));
+            logLine('Set LED to cyan.');
+          }
+        } catch (ioErr) {
+          logLine(`IO service note: ${ioErr.message}`);
+        }
+
+      } catch (err) {
+        readout.textContent = `Error: ${err.message}`;
+        logLine(`Error details: ${err.message}`);
+      }
+    });
+  </script>
+</body>
+</html>
