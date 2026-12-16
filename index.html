@@ -167,7 +167,6 @@
   <div id="log">Ready. Click "Connect Wand" to pair via Web Bluetooth.</div>
 
   <script>
-    // Kano Wand BLE UUIDs
     const SENSOR_SERVICE  = '64a70010-f691-4b93-a6f4-0968f5b648f8';
     const QUATERNION_CHAR = '64a70002-f691-4b93-a6f4-0968f5b648f8';
     const BUTTON_CHAR     = '64a7000d-f691-4b93-a6f4-0968f5b648f8';
@@ -184,7 +183,6 @@
     let ledCharacteristic = null;
     let vibrateCharacteristic = null;
 
-    // Wand tracking state
     let isCasting = false;
     let currentYaw = 0;
     let currentPitch = 0;
@@ -222,7 +220,6 @@
       }
     }
 
-    // Convert quaternion (w, x, y, z) to Euler yaw and pitch in radians
     function quaternionToAngles(w, x, y, z) {
       const sinp = 2 * (w * y - z * x);
       const pitch = Math.abs(sinp) >= 1 ? Math.sign(sinp) * (Math.PI / 2) : Math.asin(sinp);
@@ -234,7 +231,6 @@
       return { yaw, pitch };
     }
 
-    // Wrap angle difference cleanly across -PI to +PI
     function angleDelta(current, origin) {
       let diff = current - origin;
       while (diff > Math.PI) diff -= 2 * Math.PI;
@@ -277,3 +273,279 @@
     }
 
     function triggerSpellOutcome(spell) {
+      trailColor = spell.color;
+      spellBanner.textContent = `✨ ${spell.name}!`;
+      spellBanner.style.color = spell.color;
+      logLine(`Cast ${spell.name} (${spell.detail})`);
+      setWandLED(spell.rgb[0], spell.rgb[1], spell.rgb[2]);
+      pulseWand();
+    }
+
+    function recognizeSpell(points) {
+      const start = points[0];
+      const end = points[points.length - 1];
+
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      let pathLength = 0;
+      let sharpTurns = 0;
+
+      for (let i = 0; i < points.length; i++) {
+        const p = points[i];
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+
+        if (i > 0) {
+          pathLength += Math.hypot(p.x - points[i - 1].x, p.y - points[i - 1].y);
+        }
+        if (i >= 4 && i < points.length - 4) {
+          const v1x = p.x - points[i - 4].x;
+          const v1y = p.y - points[i - 4].y;
+          const v2x = points[i + 4].x - p.x;
+          const v2y = points[i + 4].y - p.y;
+          const mag1 = Math.hypot(v1x, v1y);
+          const mag2 = Math.hypot(v2x, v2y);
+          if (mag1 > 8 && mag2 > 8) {
+            const cosTheta = (v1x * v2x + v1y * v2y) / (mag1 * mag2);
+            if (cosTheta < 0.15) sharpTurns++;
+          }
+        }
+      }
+
+      const width = Math.max(maxX - minX, 1);
+      const height = Math.max(maxY - minY, 1);
+      const startEndDist = Math.hypot(end.x - start.x, end.y - start.y);
+      const closureRatio = startEndDist / Math.max(pathLength, 1);
+
+      if (closureRatio < 0.22 && width > 45 && height > 45) {
+        return { name: 'Lumos', detail: 'Closed circle detected', color: '#e0fbff', rgb: [220, 250, 255] };
+      }
+      if (sharpTurns >= 2 && pathLength > 140) {
+        return { name: 'Expelliarmus', detail: 'Zig-zag bolt detected', color: '#ff4d6d', rgb: [255, 30, 50] };
+      }
+      const dx = end.x - start.x;
+      const dy = start.y - end.y;
+      if (dx > 50 && dy > 45) {
+        return { name: 'Wingardium Leviosa', detail: 'Swish and flick detected', color: '#b388ff', rgb: [160, 90, 255] };
+      }
+      if (dy > 75 && height > width * 1.4) {
+        return { name: 'Incendio', detail: 'Upward slash detected', color: '#ff9e00', rgb: [255, 110, 0] };
+      }
+      return { name: 'Spark', detail: 'Freeform flick', color: '#64dfdf', rgb: [0, 200, 255] };
+    }
+
+    function spawnBurst(x, y, color) {
+      for (let i = 0; i < 24; i++) {
+        const angle = (Math.PI * 2 * i) / 24 + Math.random() * 0.2;
+        const speed = 1.5 + Math.random() * 3.5;
+        particles.push({
+          x, y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          alpha: 1,
+          color
+        });
+      }
+    }
+
+    function render() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.06)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(canvas.width / 2 - 12, canvas.height / 2);
+      ctx.lineTo(canvas.width / 2 + 12, canvas.height / 2);
+      ctx.moveTo(canvas.width / 2, canvas.height / 2 - 12);
+      ctx.lineTo(canvas.width / 2, canvas.height / 2 + 12);
+      ctx.stroke();
+
+      for (let i = completedStrokes.length - 1; i >= 0; i--) {
+        const s = completedStrokes[i];
+        s.alpha -= 0.008;
+        if (s.alpha <= 0) {
+          completedStrokes.splice(i, 1);
+          continue;
+        }
+        drawStroke(s.points, s.color, s.alpha, 5);
+      }
+
+      if (isCasting && activeStroke.length > 1) {
+        drawStroke(activeStroke, '#7ce8ff', 1.0, 6);
+      }
+
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.alpha -= 0.025;
+        if (p.alpha <= 0) {
+          particles.splice(i, 1);
+          continue;
+        }
+        ctx.save();
+        ctx.globalAlpha = p.alpha;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      ctx.save();
+      ctx.shadowBlur = isCasting ? 20 : 12;
+      ctx.shadowColor = isCasting ? '#7ce8ff' : trailColor;
+      ctx.fillStyle = isCasting ? '#ffffff' : trailColor;
+      ctx.beginPath();
+      ctx.arc(pointer.x, pointer.y, isCasting ? 7 : 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      requestAnimationFrame(render);
+    }
+
+    function drawStroke(points, color, alpha, width) {
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = color;
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 16;
+      ctx.lineWidth = width;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+
+      ctx.beginPath();
+      ctx.moveTo(points[0].x, points[0].y);
+      for (let i = 1; i < points.length; i++) {
+        ctx.lineTo(points[i].x, points[i].y);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    requestAnimationFrame(render);
+
+    function getCanvasCoords(e) {
+      const rect = canvas.getBoundingClientRect();
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      return {
+        x: ((clientX - rect.left) / rect.width) * canvas.width,
+        y: ((clientY - rect.top) / rect.height) * canvas.height
+      };
+    }
+
+    canvas.addEventListener('mousedown', (e) => {
+      const pos = getCanvasCoords(e);
+      pointer.x = pos.x;
+      pointer.y = pos.y;
+      startCast();
+    });
+    canvas.addEventListener('mousemove', (e) => {
+      const pos = getCanvasCoords(e);
+      pointer.x = pos.x;
+      pointer.y = pos.y;
+      if (isCasting) activeStroke.push({ x: pointer.x, y: pointer.y });
+    });
+    window.addEventListener('mouseup', () => {
+      if (isCasting) finishCast();
+    });
+
+    document.getElementById('recenterBtn').addEventListener('click', recenterAim);
+    document.getElementById('clearBtn').addEventListener('click', () => {
+      completedStrokes = [];
+      particles = [];
+      spellBanner.textContent = '';
+    });
+
+    document.getElementById('connectBtn').addEventListener('click', async () => {
+      if (!navigator.bluetooth) {
+        statusBar.textContent = 'Error: Web Bluetooth requires Chrome, Edge, or Opera over HTTPS.';
+        return;
+      }
+
+      try {
+        statusBar.textContent = 'Searching for Bluetooth devices...';
+        const device = await navigator.bluetooth.requestDevice({
+          acceptAllDevices: true,
+          optionalServices: [SENSOR_SERVICE, IO_SERVICE]
+        });
+
+        const server = await device.gatt.connect();
+        statusBar.textContent = `Connected to ${device.name || 'Device'}! Hold wand button to cast.`;
+        logLine(`Connected to ${device.name || 'Unnamed Device'}`);
+
+        const sensorService = await server.getPrimaryService(SENSOR_SERVICE);
+        const sensorChars = await sensorService.getCharacteristics();
+        logLine('Sensor chars: ' + sensorChars.map(c => c.uuid).join(', '));
+
+        const quatChar = sensorChars.find(c => c.uuid === QUATERNION_CHAR);
+        if (quatChar) {
+          await quatChar.startNotifications();
+          quatChar.addEventListener('characteristicvaluechanged', (event) => {
+            const data = event.target.value;
+            const w = data.getInt16(0, true) / 16384;
+            const x = data.getInt16(2, true) / 16384;
+            const y = data.getInt16(4, true) / 16384;
+            const z = data.getInt16(6, true) / 16384;
+
+            const { yaw, pitch } = quaternionToAngles(w, x, y, z);
+            currentYaw = yaw;
+            currentPitch = pitch;
+
+            if (!hasOrigin) {
+              originYaw = yaw;
+              originPitch = pitch;
+              hasOrigin = true;
+            }
+
+            const dYaw = angleDelta(yaw, originYaw);
+            const dPitch = angleDelta(pitch, originPitch);
+
+            const sensitivity = 520;
+            pointer.x = Math.max(12, Math.min(canvas.width - 12, canvas.width / 2 - dYaw * sensitivity));
+            pointer.y = Math.max(12, Math.min(canvas.height - 12, canvas.height / 2 - dPitch * sensitivity));
+
+            if (isCasting) {
+              activeStroke.push({ x: pointer.x, y: pointer.y });
+            }
+          });
+        } else {
+          logLine('Quaternion characteristic (64a70002...) not present on this device.');
+        }
+
+        const buttonChar = sensorChars.find(c => c.uuid === BUTTON_CHAR);
+        if (buttonChar) {
+          await buttonChar.startNotifications();
+          buttonChar.addEventListener('characteristicvaluechanged', (event) => {
+            const pressed = event.target.value.getUint8(0) === 1;
+            if (pressed) {
+              if (!hasOrigin) recenterAim();
+              startCast();
+            } else {
+              finishCast();
+            }
+          });
+        }
+
+        try {
+          const ioService = await server.getPrimaryService(IO_SERVICE);
+          const ioChars = await ioService.getCharacteristics();
+          ledCharacteristic = ioChars.find(c => c.uuid === LED_CHAR) || null;
+          vibrateCharacteristic = ioChars.find(c => c.uuid === VIBRATE_CHAR) || null;
+
+          await setWandLED(0, 200, 255);
+          await pulseWand();
+        } catch (ioErr) {
+          logLine(`IO service note: ${ioErr.message}`);
+        }
+
+      } catch (err) {
+        statusBar.textContent = `Error: ${err.message}`;
+        logLine(`Error: ${err.message}`);
+      }
+    });
+  </script>
+</body>
+</html>
