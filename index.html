@@ -3,144 +3,277 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Kano Wand Controller</title>
+  <title>Kano Wand Spell Caster</title>
   <style>
+    * { box-sizing: border-box; }
     body {
       font-family: system-ui, -apple-system, sans-serif;
-      background: #12121a;
+      background: #0d0d14;
       color: #f0f0f5;
-      text-align: center;
-      padding: 3rem 1.5rem;
       margin: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: 1.5rem;
+    }
+    header {
+      text-align: center;
+      max-width: 720px;
+      margin-bottom: 1rem;
+    }
+    h1 {
+      margin: 0 0 0.4rem;
+      font-size: 1.8rem;
+      letter-spacing: 0.5px;
+    }
+    .subtitle {
+      color: #a0a0b8;
+      font-size: 0.95rem;
+      margin: 0 0 1rem;
+    }
+    .controls {
+      display: flex;
+      gap: 0.75rem;
+      justify-content: center;
+      flex-wrap: wrap;
+      margin-bottom: 1rem;
     }
     button {
       background: #6b4ce6;
       color: white;
       border: none;
-      padding: 12px 24px;
-      font-size: 1.1rem;
+      padding: 10px 20px;
+      font-size: 1rem;
       border-radius: 8px;
       cursor: pointer;
+      font-weight: 600;
+      transition: background 0.15s;
     }
-    button:hover {
-      background: #5638cc;
+    button:hover { background: #5638cc; }
+    button.secondary {
+      background: #252538;
+      border: 1px solid #3c3c58;
     }
-    #readout {
-      margin-top: 2rem;
+    button.secondary:hover { background: #32324b; }
+    #statusBar {
       font-family: monospace;
-      font-size: 1.1rem;
+      font-size: 0.95rem;
       color: #7ce8ff;
-      white-space: pre-wrap;
-      word-break: break-word;
+      margin-bottom: 0.75rem;
+      min-height: 1.4em;
+    }
+    #spellBanner {
+      font-size: 1.35rem;
+      font-weight: 700;
+      color: #ffd166;
+      min-height: 1.8em;
+      margin-bottom: 0.5rem;
+      text-shadow: 0 0 14px rgba(255, 209, 102, 0.55);
+    }
+    .canvas-wrap {
+      position: relative;
+      width: 100%;
+      max-width: 720px;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid #2b2b40;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+      background: radial-gradient(circle at center, #181828 0%, #0b0b12 100%);
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 440px;
+      cursor: crosshair;
+    }
+    .spell-guide {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 0.75rem;
+      width: 100%;
+      max-width: 720px;
+      margin-top: 1rem;
+    }
+    .spell-card {
+      background: #161622;
+      border: 1px solid #29293d;
+      border-radius: 10px;
+      padding: 0.75rem;
+      text-align: left;
+    }
+    .spell-card strong {
+      display: block;
+      color: #ffffff;
+      margin-bottom: 0.25rem;
+    }
+    .spell-card span {
+      font-size: 0.85rem;
+      color: #9e9eb8;
     }
     #log {
-      margin: 1.5rem auto 0;
-      max-width: 680px;
-      text-align: left;
-      background: #1b1b28;
-      border: 1px solid #2d2d42;
+      margin-top: 1rem;
+      width: 100%;
+      max-width: 720px;
+      background: #14141f;
+      border: 1px solid #262638;
       border-radius: 8px;
-      padding: 1rem;
+      padding: 0.75rem 1rem;
       font-family: monospace;
-      font-size: 0.9rem;
-      color: #c8c8dc;
+      font-size: 0.82rem;
+      color: #9898b0;
+      white-space: pre-wrap;
+      max-height: 140px;
+      overflow-y: auto;
     }
   </style>
 </head>
 <body>
-  <h1>Kano Coding Wand</h1>
-  <button id="connectBtn">Connect Wand</button>
-  <div id="readout">Status: Disconnected</div>
-  <div id="log">Discovered UUIDs will appear here after connecting.</div>
+  <header>
+    <h1>Kano Wand Spell Caster</h1>
+    <p class="subtitle">Connect your wand, then <strong>hold the wand button</strong> (or click &amp; drag on the canvas) to draw a spell.</p>
+    <div class="controls">
+      <button id="connectBtn">Connect Wand</button>
+      <button id="recenterBtn" class="secondary">Recenter Aim</button>
+      <button id="clearBtn" class="secondary">Clear Canvas</button>
+    </div>
+    <div id="statusBar">Status: Disconnected</div>
+    <div id="spellBanner"></div>
+  </header>
+
+  <div class="canvas-wrap">
+    <canvas id="spellCanvas" width="720" height="440"></canvas>
+  </div>
+
+  <div class="spell-guide">
+    <div class="spell-card">
+      <strong>Lumos</strong>
+      <span>Draw a closed <b>Circle</b> (Tip glows bright white-cyan)</span>
+    </div>
+    <div class="spell-card">
+      <strong>Wingardium Leviosa</strong>
+      <span><b>Swish &amp; Flick</b>: sweep right, then flick upward</span>
+    </div>
+    <div class="spell-card">
+      <strong>Expelliarmus</strong>
+      <span>Draw a sharp <b>Zig-Zag / Z</b> shape (Tip flashes red)</span>
+    </div>
+    <div class="spell-card">
+      <strong>Incendio</strong>
+      <span>Draw a vertical <b>Upward Slash</b> (Tip glows fiery orange)</span>
+    </div>
+  </div>
+
+  <div id="log">Ready. Click "Connect Wand" to pair via Web Bluetooth.</div>
 
   <script>
-    const SENSOR_SERVICE = '64a70010-f691-4b93-a6f4-0968f5b648f8';
+    // Kano Wand BLE UUIDs
+    const SENSOR_SERVICE  = '64a70010-f691-4b93-a6f4-0968f5b648f8';
     const QUATERNION_CHAR = '64a70002-f691-4b93-a6f4-0968f5b648f8';
-    const BUTTON_CHAR = '64a7000d-f691-4b93-a6f4-0968f5b648f8';
-    const IO_SERVICE = '64a70012-f691-4b93-a6f4-0968f5b648f8';
-    const LED_CHAR = '64a70006-f691-4b93-a6f4-0968f5b648f8';
+    const BUTTON_CHAR     = '64a7000d-f691-4b93-a6f4-0968f5b648f8';
+    const IO_SERVICE      = '64a70012-f691-4b93-a6f4-0968f5b648f8';
+    const LED_CHAR        = '64a70006-f691-4b93-a6f4-0968f5b648f8';
+    const VIBRATE_CHAR    = '64a70008-f691-4b93-a6f4-0968f5b648f8';
 
-    const readout = document.getElementById('readout');
-    const logBox = document.getElementById('log');
+    const statusBar   = document.getElementById('statusBar');
+    const spellBanner = document.getElementById('spellBanner');
+    const logBox      = document.getElementById('log');
+    const canvas      = document.getElementById('spellCanvas');
+    const ctx         = canvas.getContext('2d');
 
-    function logLine(message) {
-      console.log(message);
-      logBox.textContent += (logBox.textContent === 'Discovered UUIDs will appear here after connecting.' ? '' : '\n') + message;
+    let ledCharacteristic = null;
+    let vibrateCharacteristic = null;
+
+    // Wand tracking state
+    let isCasting = false;
+    let currentYaw = 0;
+    let currentPitch = 0;
+    let originYaw = 0;
+    let originPitch = 0;
+    let hasOrigin = false;
+
+    let pointer = { x: canvas.width / 2, y: canvas.height / 2 };
+    let activeStroke = [];
+    let completedStrokes = [];
+    let particles = [];
+    let trailColor = '#7ce8ff';
+
+    function logLine(msg) {
+      console.log(msg);
+      logBox.textContent += '\n' + msg;
+      logBox.scrollTop = logBox.scrollHeight;
     }
 
-    document.getElementById('connectBtn').addEventListener('click', async () => {
-      logBox.textContent = '';
-
-      if (!navigator.bluetooth) {
-        readout.textContent = 'Error: Web Bluetooth is not supported in this browser. Use Chrome, Edge, or Opera over HTTPS.';
-        return;
-      }
-
+    async function setWandLED(r, g, b) {
+      if (!ledCharacteristic) return;
       try {
-        readout.textContent = 'Searching for Kano Wand...';
-        const device = await navigator.bluetooth.requestDevice({
-          filters: [{ namePrefix: 'Kano-Wand' }],
-          optionalServices: [SENSOR_SERVICE, IO_SERVICE]
-        });
-
-        logLine(`Selected device: ${device.name || 'Unknown'}`);
-        const server = await device.gatt.connect();
-        readout.textContent = 'Connected! Inspecting services...';
-
-        // 1. Inspect Sensor Service characteristics safely
-        const sensorService = await server.getPrimaryService(SENSOR_SERVICE);
-        const sensorChars = await sensorService.getCharacteristics();
-        const sensorUuids = sensorChars.map(c => c.uuid);
-        logLine(`Sensor (${SENSOR_SERVICE}) characteristics:\n  ${sensorUuids.join('\n  ') || '(none)'}`);
-
-        const quatChar = sensorChars.find(c => c.uuid === QUATERNION_CHAR);
-        if (quatChar) {
-          await quatChar.startNotifications();
-          quatChar.addEventListener('characteristicvaluechanged', (event) => {
-            const data = event.target.value;
-            const w = data.getInt16(0, true) / 16384;
-            const x = data.getInt16(2, true) / 16384;
-            const y = data.getInt16(4, true) / 16384;
-            const z = data.getInt16(6, true) / 16384;
-
-            readout.textContent = `Pitch (X): ${x.toFixed(2)} | Yaw (Y): ${y.toFixed(2)} | Roll (Z): ${z.toFixed(2)}`;
-          });
-          readout.textContent = 'Connected! Wave the wand...';
-        } else {
-          readout.textContent = 'Connected, but quaternion characteristic (64a70002...) was not found on this wand.';
-        }
-
-        // 2. Optional button listener if exposed
-        const buttonChar = sensorChars.find(c => c.uuid === BUTTON_CHAR);
-        if (buttonChar) {
-          await buttonChar.startNotifications();
-          buttonChar.addEventListener('characteristicvaluechanged', (event) => {
-            const pressed = event.target.value.getUint8(0) === 1;
-            logLine(`Button ${pressed ? 'PRESSED' : 'RELEASED'}`);
-          });
-        }
-
-        // 3. Optional IO Service & LED control if exposed
-        try {
-          const ioService = await server.getPrimaryService(IO_SERVICE);
-          const ioChars = await ioService.getCharacteristics();
-          const ioUuids = ioChars.map(c => c.uuid);
-          logLine(`IO (${IO_SERVICE}) characteristics:\n  ${ioUuids.join('\n  ') || '(none)'}`);
-
-          const ledChar = ioChars.find(c => c.uuid === LED_CHAR);
-          if (ledChar) {
-            await ledChar.writeValue(new Uint8Array([1, 0, 200, 255]));
-            logLine('Set LED to cyan.');
-          }
-        } catch (ioErr) {
-          logLine(`IO service note: ${ioErr.message}`);
-        }
-
-      } catch (err) {
-        readout.textContent = `Error: ${err.message}`;
-        logLine(`Error details: ${err.message}`);
+        await ledCharacteristic.writeValue(new Uint8Array([1, r, g, b]));
+      } catch (e) {
+        console.warn('LED write failed:', e);
       }
-    });
-  </script>
-</body>
-</html>
+    }
+
+    async function pulseWand() {
+      if (!vibrateCharacteristic) return;
+      try {
+        await vibrateCharacteristic.writeValue(new Uint8Array([1]));
+      } catch (e) {
+        console.warn('Vibrate write failed:', e);
+      }
+    }
+
+    // Convert quaternion (w, x, y, z) to Euler yaw and pitch in radians
+    function quaternionToAngles(w, x, y, z) {
+      const sinp = 2 * (w * y - z * x);
+      const pitch = Math.abs(sinp) >= 1 ? Math.sign(sinp) * (Math.PI / 2) : Math.asin(sinp);
+
+      const siny_cosp = 2 * (w * z + x * y);
+      const cosy_cosp = 1 - 2 * (y * y + z * z);
+      const yaw = Math.atan2(siny_cosp, cosy_cosp);
+
+      return { yaw, pitch };
+    }
+
+    // Wrap angle difference cleanly across -PI to +PI
+    function angleDelta(current, origin) {
+      let diff = current - origin;
+      while (diff > Math.PI) diff -= 2 * Math.PI;
+      while (diff < -Math.PI) diff += 2 * Math.PI;
+      return diff;
+    }
+
+    function recenterAim() {
+      originYaw = currentYaw;
+      originPitch = currentPitch;
+      hasOrigin = true;
+      pointer.x = canvas.width / 2;
+      pointer.y = canvas.height / 2;
+    }
+
+    function startCast() {
+      isCasting = true;
+      activeStroke = [{ x: pointer.x, y: pointer.y }];
+      spellBanner.textContent = 'Casting...';
+      spellBanner.style.color = '#7ce8ff';
+    }
+
+    function finishCast() {
+      if (!isCasting) return;
+      isCasting = false;
+
+      if (activeStroke.length >= 8) {
+        const result = recognizeSpell(activeStroke);
+        completedStrokes.push({
+          points: [...activeStroke],
+          color: result.color,
+          alpha: 1.0
+        });
+        spawnBurst(pointer.x, pointer.y, result.color);
+        triggerSpellOutcome(result);
+      } else {
+        spellBanner.textContent = '';
+      }
+      activeStroke = [];
+    }
+
+    function triggerSpellOutcome(spell) {
